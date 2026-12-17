@@ -39,7 +39,7 @@ function toast(msg, bad = false) {
   t.textContent = msg;
   t.className = 'toast' + (bad ? ' bad' : '');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.add('hidden'), 3500);
+  toast.timer = setTimeout(() => t.classList.add('hidden'), bad ? 9000 : 3500);
 }
 
 function openModal(title, html, onMount) {
@@ -407,7 +407,7 @@ async function connections(view) {
     b.disabled = true;
     try { const r = await api('/connections/' + b.dataset.test + '/test', { method: 'POST' }); toast(`Connected. Found ${r.count} policies.`); }
     catch (e) { toast(e.message, true); }
-    b.disabled = false;
+    render();
   }));
   view.querySelectorAll('[data-sync]').forEach((b) => (b.onclick = async () => {
     b.disabled = true;
