@@ -16,7 +16,6 @@ npm install
 npm start            # http://localhost:3000
 npm run seed         # optional: fill it with sample subs, projects and certificates
 npm test
-# Postgres test: TEST_DATABASE_URL=postgres://... npm test  (uses a throwaway database)
 ```
 
 Settings (environment variables):
@@ -26,32 +25,35 @@ Settings (environment variables):
 | `PORT`         | Port to listen on (default 3000). |
 | `DATA_DIR`     | Where data, uploaded certificate files and the encryption key live (default `./data`). |
 | `APP_PASSWORD` | If set, the site asks for this password (any username). Set it before putting the site on the internet. |
-| `APP_SECRET`   | Optional passphrase used to encrypt stored API keys. Without it, a random key is created in `DATA_DIR/.secret`. Required with `DATABASE_URL`. |
-| `DATABASE_URL` | Optional Postgres connection string. When set, data and certificate files are kept in Postgres instead of `DATA_DIR`. |
+| `APP_SECRET`   | Optional passphrase used to encrypt stored API keys. Without it, a random key is created in `DATA_DIR/.secret`. Required on Cloudflare. |
 
-## Put it online for free (Render + Neon)
+## Put it online for free (Cloudflare Workers)
 
-The repository includes `render.yaml`, so Render can set everything up from it. Both
-services below have free plans:
+The site runs on Cloudflare's free Workers plan, with no monthly cost and no sleeping:
 
-- **Render** runs the site. A free site sleeps after 15 minutes with no visitors, and the
-  next visit takes about a minute to wake it.
-- **Neon** is a free Postgres database (1 GB) that keeps your data and certificate PDFs.
-  Render's free plan has no disk that survives a restart, so the data can't live there.
+- **Workers** runs the code close to each visitor (free: 100,000 requests a day).
+- **D1** (a SQLite database) stores subcontractors, projects, certificates, policies and
+  insurer connections (free: 5 GB).
+- **KV** (a key-value store) holds the uploaded certificate PDFs (free: 1 GB, 1,000
+  uploads a day).
+- The website files in `public/` are served from Cloudflare's asset storage.
 
-1. Sign up at neon.com, create a project, and copy its connection string
-   (it starts with `postgresql://`).
-2. Sign up at render.com with your GitHub account and let it see the `solomon` repository.
-3. In Render choose **New → Blueprint**, pick `solomon`, and click **Apply**.
-4. When asked, paste the Neon connection string into `DATABASE_URL` and type the password
-   you want for the site into `APP_PASSWORD`.
-5. Render gives you an address like `https://solomon-insurance-tracker.onrender.com`.
-   Open it and sign in with any username and that password.
+`wrangler.jsonc` describes all of this. Cloudflare creates the database and the file store
+on the first deploy, so there's nothing to set up by hand.
 
-Every change merged into `main` redeploys automatically. Don't change `APP_SECRET` in
-Render later: it unlocks the insurer API keys you've saved.
+1. Sign up at cloudflare.com (the free plan needs no card).
+2. Go to **Workers & Pages → Create application → GitHub**, connect your GitHub account,
+   pick the `solomon` repository and click **Save and Deploy**.
+3. Open the new Worker's **Settings → Variables and Secrets** and add two secrets:
+   - `APP_PASSWORD`: the password for the site (any username works).
+   - `APP_SECRET`: a long random phrase that encrypts the insurer API keys you save.
+     Write it down and never change it, or saved API keys can't be read anymore.
+4. Open the `https://solomon-insurance-tracker.<your-name>.workers.dev` address it shows.
 
-To skip the sleeping, switch the service to Render's Starter plan ($7/month).
+Every change merged into `main` redeploys automatically.
+
+Try the Cloudflare version on your computer with `npm run cf:dev` after putting
+`APP_PASSWORD=...` and `APP_SECRET=...` in a `.dev.vars` file.
 
 ## What's in it
 
@@ -83,9 +85,10 @@ the normalized policy shape described at the top of that file.
 ## Layout
 
 ```
-server.js              Express app and API routes
-lib/store.js           JSON-file storage (data/db.json)
-lib/pg.js              Postgres storage, used when DATABASE_URL is set
+server.js              Express app and API routes (run with Node)
+worker.js              Cloudflare Workers entry point (plugs in D1, KV and the password check)
+wrangler.jsonc         Cloudflare settings
+lib/store.js           Storage: JSON file (FileStore) or Cloudflare D1 (D1Store)
 lib/compliance.js      Requirement and expiration checks
 lib/secrets.js         API key encryption
 lib/providers/         Insurer connectors (generic REST + demo)
