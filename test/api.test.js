@@ -164,3 +164,37 @@ test('sign-in page: wrong password refused, right password (with stray spaces) g
     delete process.env.APP_PASSWORD;
   }
 });
+
+test('connection errors explain what to fix', async () => {
+  let seenUrl;
+  let reply = () => new Response('<html>Welcome</html>', { status: 200 });
+  const fakeFetch = async (url) => { seenUrl = url; return reply(); };
+  const { server, call } = await start({ fetchImpl: fakeFetch });
+  try {
+    const noUrl = await call('/connections', 'POST', { name: 'X', provider: 'generic-rest', apiKey: 'k', config: {} });
+    assert.equal(noUrl.status, 400);
+    assert.match(noUrl.body.error, /API address/);
+
+    const conn = (await call('/connections', 'POST', { name: 'X', provider: 'generic-rest', apiKey: 'secretkey99', config: { baseUrl: 'https://api.ins.test/v1', policiesPath: '/policies', authType: 'query' } })).body;
+    let r = await call(`/connections/${conn.id}/test`, 'POST');
+    assert.equal(seenUrl.split('?')[0], 'https://api.ins.test/v1/policies', 'keeps the /v1 part of the base URL');
+    assert.match(r.body.error, /web page, not API data/);
+    assert.ok(!r.body.error.includes('secretkey99'), 'never echoes the key');
+    assert.match((await call('/connections')).body[0].lastError, /web page/);
+
+    reply = () => new Response('{"error":"bad key secretkey99"}', { status: 401 });
+    r = await call(`/connections/${conn.id}/test`, 'POST');
+    assert.match(r.body.error, /turned down the API key/);
+    assert.ok(!r.body.error.includes('secretkey99'));
+
+    reply = () => new Response('{"results":[]}', { status: 200 });
+    r = await call(`/connections/${conn.id}/test`, 'POST');
+    assert.match(r.body.error, /no "policies" list.*results/);
+
+    reply = () => { throw new TypeError('fetch failed'); };
+    r = await call(`/connections/${conn.id}/test`, 'POST');
+    assert.match(r.body.error, /Couldn't connect/);
+  } finally {
+    server.close();
+  }
+});

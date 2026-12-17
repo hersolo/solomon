@@ -224,6 +224,7 @@ function createApp({
     if (!b.name) return res.status(400).json({ error: 'Name is required' });
     if (!PROVIDERS[b.provider]) return res.status(400).json({ error: 'Unknown provider' });
     if (b.provider !== 'demo' && !b.apiKeyEnc) return res.status(400).json({ error: 'API key is required' });
+    if (b.provider === 'generic-rest' && !(b.config && b.config.baseUrl)) return res.status(400).json({ error: "Enter your insurer's API address (base URL). Your insurer gives it to you with the key." });
     res.status(201).json(publicConn(await db.insert('connections', { config: {}, lastSync: null, lastError: null, ...b })));
   }));
   app.put('/api/connections/:id', wrap(async (req, res) => {
@@ -245,8 +246,11 @@ function createApp({
     if (!conn) return res.sendStatus(404);
     try {
       const policies = await pull(conn);
+      await db.update('connections', conn.id, { lastError: null });
       res.json({ ok: true, count: policies.length, sample: policies.slice(0, 3) });
     } catch (e) {
+      // Keep the reason on the connection so it stays on screen, not only in a pop-up.
+      await db.update('connections', conn.id, { lastError: e.message });
       res.status(502).json({ ok: false, error: e.message });
     }
   }));
