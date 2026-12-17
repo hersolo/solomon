@@ -1,0 +1,29 @@
+# Render Blueprint: one web service with a small persistent disk for the
+# tracker's data, uploaded certificate PDFs and the encryption key.
+# In Render: New > Blueprint, pick this repository, then enter a site password.
+services:
+  - type: web
+    name: solomon-insurance-tracker
+    runtime: node
+    plan: starter            # cheapest paid plan; free plans can't keep a disk
+    region: oregon
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true         # redeploys whenever main changes
+    disk:
+      name: tracker-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: APP_SECRET        # encrypts stored insurer API keys
+        generateValue: true
+      - key: APP_PASSWORD      # Render asks you for this when you create the site
+        sync: false

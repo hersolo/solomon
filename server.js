@@ -16,6 +16,9 @@ function createApp({ dataDir = process.env.DATA_DIR || path.join(__dirname, 'dat
   const app = express();
   app.use(express.json({ limit: '15mb' }));
 
+  // Health check for the hosting provider. Sits before the password gate and reveals nothing.
+  app.get('/healthz', (req, res) => res.send('ok'));
+
   // Optional password gate: set APP_PASSWORD to require it (any username).
   if (process.env.APP_PASSWORD) {
     app.use((req, res, next) => {
@@ -243,6 +246,10 @@ function createApp({ dataDir = process.env.DATA_DIR || path.join(__dirname, 'dat
 }
 
 if (require.main === module) {
+  if (process.env.NODE_ENV === 'production' && !process.env.APP_PASSWORD) {
+    console.error('Refusing to start: set APP_PASSWORD before putting the site on the internet.');
+    process.exit(1);
+  }
   const port = Number(process.env.PORT) || 3000;
   createApp().listen(port, () => console.log(`COI Tracker running at http://localhost:${port}`));
 }

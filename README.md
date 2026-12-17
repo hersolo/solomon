@@ -27,6 +27,21 @@ Settings (environment variables):
 | `APP_PASSWORD` | If set, the site asks for this password (any username). Set it before putting the site on the internet. |
 | `APP_SECRET`   | Optional passphrase used to encrypt stored API keys. Without it, a random key is created in `DATA_DIR/.secret`. |
 
+## Put it online (Render)
+
+The repository includes `render.yaml`, so Render can set everything up from it. It runs
+on Render's Starter plan ($7/month) with a 1 GB disk ($0.25/month) that keeps your data,
+certificate PDFs and the encryption key between restarts. Free plans can't keep a disk.
+
+1. Sign up at render.com with your GitHub account and let it see the `solomon` repository.
+2. In Render choose **New → Blueprint**, pick `solomon`, and click **Apply**.
+3. When asked for `APP_PASSWORD`, type the password you want for the site.
+4. Render gives you an address like `https://solomon-insurance-tracker.onrender.com`.
+   Open it and sign in with any username and that password.
+
+Every change merged into `main` redeploys automatically. To use your own domain, add it under
+the service's **Settings → Custom Domains**.
+
 ## What's in it
 
 - **Dashboard**: compliance counts, companies that need attention and why, and everything expiring in the next 60 days.
