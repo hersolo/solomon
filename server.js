@@ -6,6 +6,7 @@ const { FileStore } = require('./lib/store');
 const { makeVault, mask } = require('./lib/secrets');
 const { PROVIDERS, COVERAGE_TYPES, DEFAULT_MAP } = require('./lib/providers');
 const { evaluate } = require('./lib/compliance');
+const { isSignedIn, makeSessionCookie, clearSessionCookie, loginPage, sameText } = require('./lib/auth');
 
 // Uploaded certificate files on local disk. On Cloudflare the same three methods are
 // backed by Workers KV instead (see worker.js).
@@ -23,17 +24,8 @@ function diskFiles(filesDir) {
 //   files    certificate file storage (disk by default, KV on Cloudflare)
 //   secret   APP_SECRET, the passphrase that encrypts insurer API keys
 //   password APP_PASSWORD, the site password
+//   secureCookies  mark the sign-in cookie HTTPS-only
 //   serveStatic  whether Express serves public/ (Cloudflare serves it from its own asset store)
-// HTTP Basic auth: the browser sends "Basic base64(username:password)". Any username works.
-// timingSafeEqual compares in constant time, so response timing can't leak the password.
-function checkPassword(authorization, password) {
-  const [, b64] = (authorization || '').split(' ');
-  const pass = b64 ? Buffer.from(b64, 'base64').toString().split(':').slice(1).join(':') : '';
-  const a = Buffer.from(pass);
-  const b = Buffer.from(password);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
 function createApp({
   dataDir = process.env.DATA_DIR || path.join(__dirname, 'data'),
   fetchImpl,
@@ -42,6 +34,7 @@ function createApp({
   secret = process.env.APP_SECRET,
   password = process.env.APP_PASSWORD,
   serveStatic = true,
+  secureCookies = process.env.NODE_ENV === 'production', // HTTPS-only cookie when the site is online
 } = {}) {
   db = db || new FileStore(dataDir);
   files = files || diskFiles(path.join(dataDir, 'files'));
@@ -53,11 +46,24 @@ function createApp({
   // Health check for the hosting provider. Sits before the password gate and reveals nothing.
   app.get('/healthz', (req, res) => res.send('ok'));
 
-  // Optional password gate: set APP_PASSWORD to require it (any username).
+  // Optional password gate: set APP_PASSWORD to require it. /login shows a sign-in page.
   if (password) {
+    app.get('/login', (req, res) => res.type('html').send(loginPage()));
+    app.post('/login', express.urlencoded({ extended: false }), (req, res) => {
+      if (!sameText(req.body && req.body.password, password)) {
+        return res.status(401).type('html').send(loginPage('That password is not right. Try again.'));
+      }
+      res.set('Set-Cookie', makeSessionCookie(password, secret, { secure: secureCookies }));
+      res.redirect(303, '/');
+    });
+    app.get('/logout', (req, res) => {
+      res.set('Set-Cookie', clearSessionCookie());
+      res.redirect(303, '/login');
+    });
     app.use((req, res, next) => {
-      if (checkPassword(req.headers.authorization, password)) return next();
-      res.set('WWW-Authenticate', 'Basic realm="COI Tracker"').status(401).send('Password required');
+      if (isSignedIn(req.headers, password, secret)) return next();
+      if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Please sign in again' });
+      res.redirect(303, '/login');
     });
   }
 
@@ -299,4 +305,4 @@ if (require.main === module) {
   createApp().listen(port, () => console.log(`COI Tracker running at http://localhost:${port}`));
 }
 
-module.exports = { createApp, checkPassword };
+module.exports = { createApp };

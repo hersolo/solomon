@@ -4,11 +4,12 @@
 //   env.DB     D1 database   -> subcontractors, projects, certificates, policies, connections
 //   env.FILES  KV namespace  -> the uploaded certificate PDFs
 //   env.ASSETS static files  -> the website itself (public/)
-// and hand API requests to the same Express app that runs on Node.
+// and hand sign-in and API requests to the same Express app that runs on Node.
 import { env } from 'cloudflare:workers';
 import { httpServerHandler } from 'cloudflare:node';
-import { createApp, checkPassword } from './server.js';
+import { createApp } from './server.js';
 import { D1Store } from './lib/store.js';
+import { isSignedIn } from './lib/auth.js';
 
 const PORT = 8080; // internal only: links Express to the Workers request handler
 
@@ -28,12 +29,13 @@ function start() {
     secret: env.APP_SECRET,
     password: env.APP_PASSWORD,
     serveStatic: false,
+    secureCookies: true,
   });
   app.listen(PORT);
   started = true;
 }
 
-const api = httpServerHandler({ port: PORT });
+const expressHandler = httpServerHandler({ port: PORT });
 
 export default {
   async fetch(request, env, ctx) {
@@ -44,11 +46,15 @@ export default {
     } catch (e) {
       return new Response(e.message, { status: 500 });
     }
-    // Every page, script and API call needs the password, not only the data.
-    if (!checkPassword(request.headers.get('authorization'), env.APP_PASSWORD)) {
-      return new Response('Password required', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="COI Tracker"' } });
+    // Sign-in pages and the API go to Express, which checks the session itself.
+    if (url.pathname === '/login' || url.pathname === '/logout' || url.pathname.startsWith('/api/')) {
+      return expressHandler.fetch(request, env, ctx);
     }
-    if (url.pathname.startsWith('/api/')) return api.fetch(request, env, ctx);
+    // Every page and script needs a signed-in visitor, not only the data.
+    const headers = { cookie: request.headers.get('cookie'), authorization: request.headers.get('authorization') };
+    if (!isSignedIn(headers, env.APP_PASSWORD, env.APP_SECRET)) {
+      return Response.redirect(new URL('/login', url).toString(), 303);
+    }
     return env.ASSETS.fetch(request);
   },
 };

@@ -141,3 +141,26 @@ test('health check answers without the site password', async () => {
     delete process.env.APP_PASSWORD;
   }
 });
+
+test('sign-in page: wrong password refused, right password (with stray spaces) gives a session cookie', async () => {
+  process.env.APP_PASSWORD = 'pw-for-test';
+  const { server } = await start();
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const page = await fetch(base + '/', { redirect: 'manual' });
+    assert.equal(page.status, 303);
+    assert.equal(page.headers.get('location'), '/login');
+    assert.equal(page.headers.get('www-authenticate'), null); // no browser pop-up
+    const form = (pw) => fetch(base + '/login', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'password=' + encodeURIComponent(pw) });
+    assert.equal((await form('nope')).status, 401);
+    const ok = await form('  pw-for-test ');
+    assert.equal(ok.status, 303);
+    const cookie = ok.headers.get('set-cookie').split(';')[0];
+    assert.equal((await fetch(base + '/api/companies', { headers: { cookie } })).status, 200);
+    assert.equal((await fetch(base + '/api/companies', { headers: { cookie: cookie.slice(0, -2) + 'xx' } })).status, 401);
+    assert.equal((await fetch(base + '/api/companies', { headers: { authorization: 'Basic ' + Buffer.from('any:pw-for-test').toString('base64') } })).status, 200);
+  } finally {
+    server.close();
+    delete process.env.APP_PASSWORD;
+  }
+});

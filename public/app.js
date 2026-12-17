@@ -25,6 +25,10 @@ async function api(path, opts = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   if (res.status === 204) return null;
+  if (res.status === 401) {
+    location.href = '/login'; // signed out (or the password changed): back to the sign-in page
+    throw new Error('Please sign in again');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
