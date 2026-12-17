@@ -5,6 +5,9 @@
   "name": "solomon",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
+  // Keep variables added in the Cloudflare dashboard when a new version deploys.
+  // Without this, every deploy from GitHub removes plain-text variables that aren't in this file.
+  "keep_vars": true,
   // Lets Express and Node's built-in modules (crypto, buffer, http) run on Workers.
   "compatibility_flags": ["nodejs_compat"],
   // The website files. run_worker_first sends every request through worker.js first,
