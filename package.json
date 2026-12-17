@@ -1,0 +1,31 @@
+{
+  "name": "solomon-insurance-tracker",
+  "version": "0.1.0",
+  "description": "Track subcontractor certificates of insurance and your own policies",
+  "main": "server.js",
+  "directories": {
+    "lib": "lib",
+    "test": "test"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "seed": "node scripts/seed.js",
+    "preview": "node scripts/build-preview.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hersolo/solomon.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hersolo/solomon/issues"
+  },
+  "homepage": "https://github.com/hersolo/solomon#readme",
+  "dependencies": {
+    "express": "^4.22.3"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}
