@@ -25,7 +25,35 @@ Settings (environment variables):
 | `PORT`         | Port to listen on (default 3000). |
 | `DATA_DIR`     | Where data, uploaded certificate files and the encryption key live (default `./data`). |
 | `APP_PASSWORD` | If set, the site asks for this password (any username). Set it before putting the site on the internet. |
-| `APP_SECRET`   | Optional passphrase used to encrypt stored API keys. Without it, a random key is created in `DATA_DIR/.secret`. |
+| `APP_SECRET`   | Optional passphrase used to encrypt stored API keys. Without it, a random key is created in `DATA_DIR/.secret`. Required on Cloudflare. |
+
+## Put it online for free (Cloudflare Workers)
+
+The site runs on Cloudflare's free Workers plan, with no monthly cost and no sleeping:
+
+- **Workers** runs the code close to each visitor (free: 100,000 requests a day).
+- **D1** (a SQLite database) stores subcontractors, projects, certificates, policies and
+  insurer connections (free: 5 GB).
+- **KV** (a key-value store) holds the uploaded certificate PDFs (free: 1 GB, 1,000
+  uploads a day).
+- The website files in `public/` are served from Cloudflare's asset storage.
+
+`wrangler.jsonc` describes all of this. Cloudflare creates the database and the file store
+on the first deploy, so there's nothing to set up by hand.
+
+1. Sign up at cloudflare.com (the free plan needs no card).
+2. Go to **Workers & Pages → Create application → GitHub**, connect your GitHub account,
+   pick the `solomon` repository and click **Save and Deploy**.
+3. Open the new Worker's **Settings → Variables and Secrets** and add two secrets:
+   - `APP_PASSWORD`: the password for the site (any username works).
+   - `APP_SECRET`: a long random phrase that encrypts the insurer API keys you save.
+     Write it down and never change it, or saved API keys can't be read anymore.
+4. Open the `https://solomon-insurance-tracker.<your-name>.workers.dev` address it shows.
+
+Every change merged into `main` redeploys automatically.
+
+Try the Cloudflare version on your computer with `npm run cf:dev` after putting
+`APP_PASSWORD=...` and `APP_SECRET=...` in a `.dev.vars` file.
 
 ## What's in it
 
@@ -57,8 +85,10 @@ the normalized policy shape described at the top of that file.
 ## Layout
 
 ```
-server.js              Express app and API routes
-lib/store.js           JSON-file storage (data/db.json)
+server.js              Express app and API routes (run with Node)
+worker.js              Cloudflare Workers entry point (plugs in D1, KV and the password check)
+wrangler.jsonc         Cloudflare settings
+lib/store.js           Storage: JSON file (FileStore) or Cloudflare D1 (D1Store)
 lib/compliance.js      Requirement and expiration checks
 lib/secrets.js         API key encryption
 lib/providers/         Insurer connectors (generic REST + demo)

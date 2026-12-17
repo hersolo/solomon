@@ -1,0 +1,16 @@
+// Cloudflare Workers settings. Cloudflare reads this file when it builds the site from GitHub.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "solomon-insurance-tracker",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  // Lets Express and Node's built-in modules (crypto, buffer, http) run on Workers.
+  "compatibility_flags": ["nodejs_compat"],
+  // The website files. run_worker_first sends every request through worker.js first,
+  // so the password check covers the pages too.
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  // No ids needed: Cloudflare creates the database and the file store on the first deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "solomon-tracker" }],
+  "kv_namespaces": [{ "binding": "FILES" }],
+  "observability": { "enabled": true }
+}

@@ -128,3 +128,16 @@ test('mapPolicies handles a bare array response', () => {
   assert.equal(out[0].coverageType, 'Automobile Liability');
   assert.equal(out[0].expirationDate, '2027-01-01');
 });
+
+test('health check answers without the site password', async () => {
+  process.env.APP_PASSWORD = 'pw-for-test';
+  const { server } = await start();
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    assert.equal((await fetch(base + '/healthz')).status, 200);
+    assert.equal((await fetch(base + '/api/meta')).status, 401);
+  } finally {
+    server.close();
+    delete process.env.APP_PASSWORD;
+  }
+});
