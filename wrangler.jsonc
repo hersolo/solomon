@@ -1,7 +1,8 @@
 // Cloudflare Workers settings. Cloudflare reads this file when it builds the site from GitHub.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "solomon-insurance-tracker",
+  // Must match the Worker's name in Cloudflare, or Git-connected builds fail.
+  "name": "solomon",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
   // Lets Express and Node's built-in modules (crypto, buffer, http) run on Workers.

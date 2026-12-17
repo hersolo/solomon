@@ -48,7 +48,7 @@ on the first deploy, so there's nothing to set up by hand.
    - `APP_PASSWORD`: the password for the site (any username works).
    - `APP_SECRET`: a long random phrase that encrypts the insurer API keys you save.
      Write it down and never change it, or saved API keys can't be read anymore.
-4. Open the `https://solomon-insurance-tracker.<your-name>.workers.dev` address it shows.
+4. Open the `https://solomon.<your-name>.workers.dev` address it shows.
 
 Every change merged into `main` redeploys automatically.
 
