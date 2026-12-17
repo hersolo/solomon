@@ -22,7 +22,8 @@
   },
   "homepage": "https://github.com/hersolo/solomon#readme",
   "dependencies": {
-    "express": "^4.22.3"
+    "express": "^4.22.3",
+    "pg": "^8.23.1"
   },
   "private": true,
   "engines": {

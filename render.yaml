@@ -1,29 +1,27 @@
-# Render Blueprint: one web service with a small persistent disk for the
-# tracker's data, uploaded certificate PDFs and the encryption key.
-# In Render: New > Blueprint, pick this repository, then enter a site password.
+# Render Blueprint for the free setup: Render's free web service runs the site,
+# and a free Neon Postgres database keeps the data and certificate PDFs
+# (free Render services have no disk that survives a restart).
+# In Render: New > Blueprint, pick this repository, then paste the Neon
+# connection string and choose a site password when asked.
 services:
   - type: web
     name: solomon-insurance-tracker
     runtime: node
-    plan: starter            # cheapest paid plan; free plans can't keep a disk
+    plan: free
     region: oregon
     branch: main
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /healthz
     autoDeploy: true         # redeploys whenever main changes
-    disk:
-      name: tracker-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
         value: "22"
-      - key: DATA_DIR
-        value: /var/data
-      - key: APP_SECRET        # encrypts stored insurer API keys
+      - key: APP_SECRET        # encrypts stored insurer API keys; keep it unchanged
         generateValue: true
-      - key: APP_PASSWORD      # Render asks you for this when you create the site
+      - key: DATABASE_URL      # Neon connection string, asked for at setup
+        sync: false
+      - key: APP_PASSWORD      # the site's password, asked for at setup
         sync: false

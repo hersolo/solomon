@@ -7,11 +7,20 @@ const { makeVault, mask } = require('./lib/secrets');
 const { PROVIDERS, COVERAGE_TYPES, DEFAULT_MAP } = require('./lib/providers');
 const { evaluate } = require('./lib/compliance');
 
-function createApp({ dataDir = process.env.DATA_DIR || path.join(__dirname, 'data'), fetchImpl } = {}) {
-  const db = new Store(dataDir);
-  const vault = makeVault(dataDir);
-  const filesDir = path.join(dataDir, 'files');
+// Uploaded certificate files on local disk (the default when there's no database).
+function diskFiles(filesDir) {
   fs.mkdirSync(filesDir, { recursive: true });
+  return {
+    put: (id, buf) => fs.promises.writeFile(path.join(filesDir, id), buf),
+    get: (id) => fs.promises.readFile(path.join(filesDir, id)).catch(() => null),
+    del: (id) => fs.promises.rm(path.join(filesDir, id), { force: true }),
+  };
+}
+
+function createApp({ dataDir = process.env.DATA_DIR || path.join(__dirname, 'data'), fetchImpl, db, files } = {}) {
+  db = db || new Store(dataDir);
+  files = files || diskFiles(path.join(dataDir, 'files'));
+  const vault = makeVault(dataDir);
 
   const app = express();
   app.use(express.json({ limit: '15mb' }));
@@ -106,50 +115,54 @@ function createApp({ dataDir = process.env.DATA_DIR || path.join(__dirname, 'dat
     for (const f of ['additionalInsured', 'waiverOfSubrogation']) if (f in b) out[f] = !!b[f];
     return out;
   }
-  function saveFile(file) {
+  async function saveFile(file) {
     if (!file || !file.data) return {};
     const fileId = crypto.randomUUID();
     const buf = Buffer.from(String(file.data).replace(/^data:[^,]*,/, ''), 'base64');
-    fs.writeFileSync(path.join(filesDir, fileId), buf);
+    await files.put(fileId, buf);
     return { fileId, fileName: String(file.name || 'certificate.pdf').slice(0, 200), fileType: String(file.type || 'application/pdf') };
   }
-  function deleteFile(fileId) {
-    if (fileId && /^[0-9a-f-]{36}$/.test(fileId)) fs.rmSync(path.join(filesDir, fileId), { force: true });
+  async function deleteFile(fileId) {
+    if (fileId && /^[0-9a-f-]{36}$/.test(fileId)) await files.del(fileId);
   }
+  // Express 4 doesn't catch errors from async handlers on its own.
+  const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
   app.get('/api/certificates', (req, res) => {
     const list = db.all('certificates');
     res.json(req.query.companyId ? list.filter((c) => c.companyId === req.query.companyId) : list);
   });
-  app.post('/api/certificates', (req, res) => {
+  app.post('/api/certificates', wrap(async (req, res) => {
     const b = certBody(req.body);
     if (!b.companyId || !db.get('companies', b.companyId)) return res.status(400).json({ error: 'Pick a company' });
     if (!b.coverageType || !b.expirationDate) return res.status(400).json({ error: 'Coverage type and expiration date are required' });
-    res.status(201).json(db.insert('certificates', { ...b, ...saveFile(req.body.file) }));
-  });
-  app.put('/api/certificates/:id', (req, res) => {
+    res.status(201).json(db.insert('certificates', { ...b, ...(await saveFile(req.body.file)) }));
+  }));
+  app.put('/api/certificates/:id', wrap(async (req, res) => {
     const existing = db.get('certificates', req.params.id);
     if (!existing) return res.sendStatus(404);
     const patch = certBody(req.body);
     if (req.body.file && req.body.file.data) {
-      deleteFile(existing.fileId);
-      Object.assign(patch, saveFile(req.body.file));
+      Object.assign(patch, await saveFile(req.body.file));
+      await deleteFile(existing.fileId);
     }
     res.json(db.update('certificates', req.params.id, patch));
-  });
-  app.delete('/api/certificates/:id', (req, res) => {
+  }));
+  app.delete('/api/certificates/:id', wrap(async (req, res) => {
     const c = db.get('certificates', req.params.id);
     if (!c) return res.sendStatus(404);
-    deleteFile(c.fileId);
+    await deleteFile(c.fileId);
     db.remove('certificates', c.id);
     res.sendStatus(204);
-  });
-  app.get('/api/certificates/:id/file', (req, res) => {
+  }));
+  app.get('/api/certificates/:id/file', wrap(async (req, res) => {
     const c = db.get('certificates', req.params.id);
     if (!c || !c.fileId) return res.sendStatus(404);
+    const buf = await files.get(c.fileId);
+    if (!buf) return res.sendStatus(404);
     res.type(c.fileType || 'application/pdf');
     res.set('Content-Disposition', `inline; filename="${c.fileName.replace(/"/g, '')}"`);
-    res.sendFile(path.join(filesDir, c.fileId));
-  });
+    res.send(buf);
+  }));
 
   // ---- insurer connections (API keys) ----
   const publicConn = (c) => {
@@ -245,13 +258,32 @@ function createApp({ dataDir = process.env.DATA_DIR || path.join(__dirname, 'dat
   return app;
 }
 
-if (require.main === module) {
+async function main() {
   if (process.env.NODE_ENV === 'production' && !process.env.APP_PASSWORD) {
-    console.error('Refusing to start: set APP_PASSWORD before putting the site on the internet.');
-    process.exit(1);
+    throw new Error('Refusing to start: set APP_PASSWORD before putting the site on the internet.');
+  }
+  const opts = {};
+  if (process.env.DATABASE_URL) {
+    // Without APP_SECRET the key that encrypts insurer API keys would live on a disk the host throws away.
+    if (!process.env.APP_SECRET) throw new Error('Refusing to start: DATABASE_URL needs APP_SECRET to be set too.');
+    const { openPostgres } = require('./lib/pg');
+    const pg = await openPostgres(process.env.DATABASE_URL);
+    opts.db = new Store(null, { backend: pg, initial: await pg.loadDb() });
+    opts.files = pg.files;
+    const stop = () => pg.close().finally(() => process.exit(0));
+    process.on('SIGTERM', stop);
+    process.on('SIGINT', stop);
+    console.log('Storing data in Postgres');
   }
   const port = Number(process.env.PORT) || 3000;
-  createApp().listen(port, () => console.log(`COI Tracker running at http://localhost:${port}`));
+  createApp(opts).listen(port, () => console.log(`COI Tracker running at http://localhost:${port}`));
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
 }
 
 module.exports = { createApp };
